@@ -1,0 +1,114 @@
+//@version=5
+indicator("Midnight Hunter (Clean)", overlay=true, max_lines_count=500, max_labels_count=500)
+
+// TMA BAND SETTINGS
+grpTma = "TMA Band"
+halfLength = input.int(56, "Centered TMA Half Period", minval=1, group=grpTma)
+priceType = input.string("Weighted", "Price to use", options=["Close", "Open", "High", "Low", "Median", "Typical", "Weighted", "Average"], group=grpTma)
+atrPeriod = input.int(110, "Average true range period", minval=1, group=grpTma)
+atrMultiplier = input.float(2.5, "Average true range multiplier", minval=0.1, step=0.1, group=grpTma)
+lineWidth = input.int(1, "Band line width", minval=1, maxval=4, group=grpTma)
+colorUpBand = input.color(color.new(#b2b5be, 0), "Upper/Lower Color", group=grpTma)
+colorMidUp = input.color(color.new(color.green, 0), "Midline Up Color", group=grpTma)
+colorMidDown = input.color(color.new(color.red, 0), "Midline Down Color", group=grpTma)
+
+// 3-CANDLE ENGULFING SETTINGS
+grpEng = "3-Candle Engulfing"
+showThreeEngulfing = input.bool(true, "Show 3-candle engulfing signals", group=grpEng)
+strictBodyEngulf = input.bool(false, "Strict body engulf required", group=grpEng)
+bullDiamondColor = input.color(color.new(#00e926, 0), "Bullish diamond", group=grpEng, inline="eng")
+bearDiamondColor = input.color(color.new(#ff571b, 0), "Bearish diamond", group=grpEng, inline="eng")
+
+priceAt(_x) =>
+    float p = switch priceType
+        "Close" => close[_x]
+        "Open" => open[_x]
+        "High" => high[_x]
+        "Low" => low[_x]
+        "Median" => (high[_x] + low[_x]) / 2.0
+        "Typical" => (high[_x] + low[_x] + close[_x]) / 3.0
+        "Weighted" => (high[_x] + low[_x] + close[_x] + close[_x]) / 4.0
+        "Average" => (high[_x] + low[_x] + close[_x] + open[_x]) / 4.0
+    p
+
+float tmaMid = na
+float tmaUp = na
+float tmaDown = na
+float prevMid = na
+float prevUp = na
+float prevDown = na
+float tmaMidTemp = na
+float tmaUpTemp = na
+float tmaDownTemp = na
+bool isLastLoop = false
+color midColor = colorMidUp
+
+allLines = line.all
+if array.size(allLines) > 0
+    for i = 0 to array.size(allLines) - 1
+        line.delete(array.get(allLines, i))
+
+for i = halfLength to 0
+    atr = 0.0
+    for j = 0 to atrPeriod - 1
+        atr += math.max(high[i + j + 10], close[i + j + 11]) - math.min(low[i + j + 10], close[i + j + 11])
+    atr /= atrPeriod
+
+    sum = (halfLength + 1) * priceAt(i)
+    sumW = (halfLength + 1)
+    k = halfLength
+    for j = 1 to halfLength
+        sum += k * priceAt(i + j)
+        sumW += k
+        if j <= i
+            sum += k * priceAt(i - j)
+            sumW += k
+        k -= 1
+
+    tmaMid := sum / sumW
+    tmaUp := tmaMid + atrMultiplier * atr
+    tmaDown := tmaMid - atrMultiplier * atr
+
+    if not na(prevMid)
+        midColor := tmaMid > prevMid ? colorMidUp : colorMidDown
+
+    if barstate.islast and i == halfLength
+        isLastLoop := true
+        tmaUpTemp := tmaUp
+        tmaMidTemp := tmaMid
+        tmaDownTemp := tmaDown
+
+    if barstate.islast and i < halfLength and not na(prevUp) and not na(prevMid) and not na(prevDown)
+        line.new(bar_index - (i + 1), prevUp, bar_index - i, tmaUp, width=2, style=line.style_dotted, color=colorUpBand)
+        line.new(bar_index - (i + 1), prevMid, bar_index - i, tmaMid, width=2, style=line.style_dotted, color=midColor)
+        line.new(bar_index - (i + 1), prevDown, bar_index - i, tmaDown, width=2, style=line.style_dotted, color=colorUpBand)
+
+    prevMid := tmaMid
+    prevUp := tmaUp
+    prevDown := tmaDown
+
+    if not barstate.islast
+        break
+
+plot(isLastLoop ? tmaUpTemp : tmaUp, "TMA Up", color=colorUpBand, linewidth=lineWidth, offset=-halfLength)
+plot(isLastLoop ? tmaMidTemp : tmaMid, "TMA Mid", color=midColor, linewidth=lineWidth, offset=-halfLength)
+plot(isLastLoop ? tmaDownTemp : tmaDown, "TMA Down", color=colorUpBand, linewidth=lineWidth, offset=-halfLength)
+
+bullThreeEngulfing =
+     open[3] > close[3] and
+     open[2] > close[2] and
+     open[1] > close[1] and
+     close > open and
+     (not strictBodyEngulf or (open <= close[1] and close >= open[1])) and
+     high >= low[3]
+
+bearThreeEngulfing =
+     open[3] < close[3] and
+     open[2] < close[2] and
+     open[1] < close[1] and
+     open > close and
+     (not strictBodyEngulf or (open >= close[1] and close <= open[1])) and
+     low <= high[3]
+
+plotshape(showThreeEngulfing ? bullThreeEngulfing : na, title="Bullish 3Engulfing", style=shape.diamond, location=location.belowbar, color=bullDiamondColor, size=size.small, text="3E")
+plotshape(showThreeEngulfing ? bearThreeEngulfing : na, title="Bearish 3Engulfing", style=shape.diamond, location=location.abovebar, color=bearDiamondColor, size=size.small, text="3E")

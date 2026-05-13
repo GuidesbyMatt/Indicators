@@ -1,0 +1,310 @@
+//@version=6
+indicator("Market Structure", overlay = true, max_lines_count = 500, max_labels_count = 500)
+//-----------------------------------------------------------------------------}
+//Settings
+//-----------------------------------------------------------------------------{
+length = input.int(3, 'Swings Period', minval = 2)
+
+//Style (constant colors, not user-configurable in Inputs panel)
+bullCss = color.new(#089981, 0)
+bearCss = color.new(#f23645, 0)
+
+//-----------------------------------------------------------------------------}
+//-----------------------------------------------------------------------------}
+//Bullish Breaker
+//-----------------------------------------------------------------------------{
+var phx = 0  
+var phcross = false
+var os = 0
+
+// Label management
+var label pivotHighLbl = na
+var label pivotLowLbl  = na
+
+n = bar_index
+ph = fixnan(ta.pivothigh(length, length))
+
+if ph != ph[1]
+    phx := n-length
+    phcross := false
+
+//Test for bullish market structure (only MSS)
+if close > ph and not phcross and os != 1
+    line.new(phx, ph, n, ph, color = bullCss)
+    
+    //MS label
+    label.new(int(math.avg(phx, n)), ph, 'MSS'    , textcolor = bullCss    , color = color(na)    , size = size.small    , style = label.style_label_down)
+
+    phcross := true
+    os := 1
+//-----------------------------------------------------------------------------}
+//Bearish Breaker
+//-----------------------------------------------------------------------------{
+var plx = 0  
+var plcross = false
+// var bearms = array.new<breaker>(0)  // removed - breaker logic no longer used
+
+pl = fixnan(ta.pivotlow(length, length))
+
+if pl != pl[1]
+    plx := n-length
+    plcross := false
+
+//Test for bearish market structure (only MSS)
+if close < pl and not plcross and os != -1
+    line.new(plx, pl, n, pl, color = bearCss)
+
+    //MS label
+    label.new(int(math.avg(plx, n)), pl, 'MSS'    , textcolor = bearCss    , color = color(na)    , size = size.small    , style = label.style_label_up)
+
+    plcross := true
+    os := -1
+
+//-----------------------------------------------------------------------------}
+//Pivot Markers
+//-----------------------------------------------------------------------------{
+
+// Pivot detection
+phConfirmed = ph != ph[1]
+plConfirmed = pl != pl[1]
+
+// Helper
+newLbl(_x, _y, _txt, _style, _clr) =>
+    label.new(_x, _y, text=_txt, style=_style, textcolor=_clr, color=color(na), size=size.tiny)
+
+// Update latest pivot high label
+if phConfirmed
+    if not na(pivotHighLbl)
+        label.delete(pivotHighLbl)
+    pivotHighLbl := newLbl(bar_index - length, ph, "▼", label.style_label_down, bullCss)
+
+// Update latest pivot low label
+if plConfirmed
+    if not na(pivotLowLbl)
+        label.delete(pivotLowLbl)
+    pivotLowLbl := newLbl(bar_index - length, pl, "▲", label.style_label_up, bearCss)
+
+//-----------------------------------------------------------------------------}
+// Previous Levels Inputs
+//-----------------------------------------------------------------------------{
+showPrevDaily  = input.bool(true, 'Show Previous Day Level',   group = 'Previous Levels')
+showPrevWeek   = input.bool(true, 'Show Previous Week Level',  group = 'Previous Levels')
+showPrevMonth  = input.bool(false, 'Show Previous Month Level', group = 'Previous Levels')
+
+//-----------------------------------------------------------------------------}
+// Previous Levels Plotting
+//-----------------------------------------------------------------------------{
+// Daily previous day high & low plotted on current day
+
+// Fetch previous day's high & low using daily security call
+prevHighD = request.security(syminfo.tickerid, "D", high[1], lookahead = barmerge.lookahead_on)
+prevLowD  = request.security(syminfo.tickerid, "D", low[1],  lookahead = barmerge.lookahead_on)
+
+// Break the line at the start of each new day so levels are fresh per day
+dayBreak = ta.change(time("D")) != 0
+
+showDailyCond = showPrevDaily and timeframe.isintraday
+
+dHighSeries = showDailyCond and not dayBreak ? prevHighD : na
+dLowSeries  = showDailyCond and not dayBreak ? prevLowD  : na
+
+plot(dHighSeries, title = "Prev Day High", color = color.red, linewidth = 1, style = plot.style_linebr)
+plot(dLowSeries , title = "Prev Day Low",  color = color.green, linewidth = 1, style = plot.style_linebr)
+
+// Weekly previous week high & low plotted on current week
+
+prevHighW = request.security(syminfo.tickerid, "W", high[1], lookahead = barmerge.lookahead_on)
+prevLowW  = request.security(syminfo.tickerid, "W", low[1],  lookahead = barmerge.lookahead_on)
+
+weekBreak = ta.change(time("W")) != 0
+
+showWeekCond = showPrevWeek and (timeframe.isintraday or timeframe.isdaily)
+
+wHighSeries = showWeekCond and not weekBreak ? prevHighW : na
+wLowSeries  = showWeekCond and not weekBreak ? prevLowW  : na
+
+plot(wHighSeries, title = "Prev Week High", color = color.red, linewidth = 2, style = plot.style_linebr)
+plot(wLowSeries , title = "Prev Week Low",  color = color.green, linewidth = 2, style = plot.style_linebr)
+
+// Monthly previous month high & low plotted on current month
+
+// Cond: visible on < monthly charts
+showMonthCond = showPrevMonth and (timeframe.isintraday or timeframe.isdaily or timeframe.isweekly)
+
+[prevHighM, prevLowM] = request.security(syminfo.tickerid, "M", [high[1], low[1]], lookahead = barmerge.lookahead_on)
+
+monthBreak = ta.change(time("M")) != 0
+
+mHighSeries = showMonthCond and not monthBreak ? prevHighM : na
+mLowSeries  = showMonthCond and not monthBreak ? prevLowM  : na
+
+plot(mHighSeries, title = "Prev Month High", color = color.red,   linewidth = 3, style = plot.style_linebr)
+plot(mLowSeries , title = "Prev Month Low",  color = color.green, linewidth = 3, style = plot.style_linebr)
+//-----------------------------------------------------------------------------}
+
+//-----------------------------------------------------------------------------}
+// Pivot Points Inputs
+//-----------------------------------------------------------------------------{
+showDailyPivot = input.bool(true, 'Show Daily Pivot (P, S1, R1)', group = 'Pivot Points')
+//-----------------------------------------------------------------------------}
+// Pivot Points Plotting
+//-----------------------------------------------------------------------------{
+// Traditional daily pivots based on previous day's OHLC
+prevHigh = request.security(syminfo.tickerid, "D", high[1],  lookahead = barmerge.lookahead_on)
+prevLow  = request.security(syminfo.tickerid, "D", low[1],   lookahead = barmerge.lookahead_on)
+prevClose= request.security(syminfo.tickerid, "D", close[1], lookahead = barmerge.lookahead_on)
+
+pivotP = (prevHigh + prevLow + prevClose) / 3.0
+res1   = 2 * pivotP - prevLow
+sup1   = 2 * pivotP - prevHigh
+
+dayBreakPP = ta.change(time("D")) != 0
+
+// Persistent arrays to store line handles
+var line[] pLines  = array.new_line()
+var line[] r1Lines = array.new_line()
+var line[] s1Lines = array.new_line()
+
+// Helper to update x2 of latest line in array
+update_line_end(linesArr) =>
+    if array.size(linesArr) > 0
+        l = array.get(linesArr, array.size(linesArr) - 1)
+        line.set_x2(l, bar_index)
+
+// Create new lines at the start of each day
+if showDailyPivot
+    if dayBreakPP or bar_index == 0
+        // Calculate P R1 S1 for the day that is ending (previous day)
+        // Values already computed (pivotP, res1, sup1) correspond to that previous day
+
+        // Create lines starting at current bar (first bar of new day)
+        pLine  = line.new(bar_index, pivotP,  bar_index, pivotP , xloc=xloc.bar_index, extend=extend.none, color=color.black , width=1, style=line.style_dotted)
+        r1Line = line.new(bar_index, res1  ,  bar_index, res1   , xloc=xloc.bar_index, extend=extend.none, color=color.red   , width=1, style=line.style_dotted)
+        s1Line = line.new(bar_index, sup1  ,  bar_index, sup1   , xloc=xloc.bar_index, extend=extend.none, color=color.green , width=1, style=line.style_dotted)
+
+        array.push(pLines , pLine)
+        array.push(r1Lines, r1Line)
+        array.push(s1Lines, s1Line)
+
+        // Keep only last 500 pivots (equals 500 days)
+        if array.size(pLines) > 500
+            line.delete(array.shift(pLines))
+        if array.size(r1Lines) > 500
+            line.delete(array.shift(r1Lines))
+        if array.size(s1Lines) > 500
+            line.delete(array.shift(s1Lines))
+    else
+        // Extend current day's lines to current bar
+        update_line_end(pLines)
+        update_line_end(r1Lines)
+        update_line_end(s1Lines)
+
+// ========================= Weekly Pivot Points ================================
+
+// Input
+showWeeklyPivot = input.bool(false, 'Show Weekly Pivot (P, S1, R1)', group = 'Pivot Points')
+showMonthlyPivot = input.bool(false, 'Show Monthly Pivot (P, S1, R1)', group = 'Pivot Points')
+
+// Compute previous week's OHLC (for pivots) - use unique variable names to avoid conflict
+wPrevHigh = request.security(syminfo.tickerid, "W", high[1],  lookahead = barmerge.lookahead_on)
+wPrevLow  = request.security(syminfo.tickerid, "W", low[1],   lookahead = barmerge.lookahead_on)
+wPrevClose= request.security(syminfo.tickerid, "W", close[1], lookahead = barmerge.lookahead_on)
+
+pivotW = (wPrevHigh + wPrevLow + wPrevClose) / 3.0
+res1W  = 2 * pivotW - wPrevLow
+sup1W  = 2 * pivotW - wPrevHigh
+
+weekBreakPP = ta.change(time("W")) != 0
+
+var line[] wpLines  = array.new_line()
+var line[] wr1Lines = array.new_line()
+var line[] ws1Lines = array.new_line()
+
+if showWeeklyPivot and (timeframe.isintraday or timeframe.isdaily)
+    if weekBreakPP or bar_index == 0
+        w_pLine  = line.new(bar_index, pivotW, bar_index, pivotW, xloc=xloc.bar_index, extend=extend.none, color=color.black, width=2, style=line.style_dotted)
+        w_r1Line = line.new(bar_index, res1W , bar_index, res1W , xloc=xloc.bar_index, extend=extend.none, color=color.red  , width=2, style=line.style_dotted)
+        w_s1Line = line.new(bar_index, sup1W , bar_index, sup1W , xloc=xloc.bar_index, extend=extend.none, color=color.green, width=2, style=line.style_dotted)
+
+        array.push(wpLines , w_pLine)
+        array.push(wr1Lines, w_r1Line)
+        array.push(ws1Lines, w_s1Line)
+
+        if array.size(wpLines) > 260
+            line.delete(array.shift(wpLines))
+        if array.size(wr1Lines) > 260
+            line.delete(array.shift(wr1Lines))
+        if array.size(ws1Lines) > 260
+            line.delete(array.shift(ws1Lines))
+    else
+        update_line_end(wpLines)
+        update_line_end(wr1Lines)
+        update_line_end(ws1Lines)
+
+// ========================= Monthly Pivot Points ================================
+
+// Compute previous month's OHLC for pivots
+mPrevHigh = request.security(syminfo.tickerid, "M", high[1],  lookahead = barmerge.lookahead_on)
+mPrevLow  = request.security(syminfo.tickerid, "M", low[1],   lookahead = barmerge.lookahead_on)
+mPrevClose= request.security(syminfo.tickerid, "M", close[1], lookahead = barmerge.lookahead_on)
+
+pivotM = (mPrevHigh + mPrevLow + mPrevClose) / 3.0
+res1M  = 2 * pivotM - mPrevLow
+sup1M  = 2 * pivotM - mPrevHigh
+
+monthBreakPP = ta.change(time("M")) != 0
+
+var line[] mpLines  = array.new_line()
+var line[] mr1Lines = array.new_line()
+var line[] ms1Lines = array.new_line()
+
+if showMonthlyPivot and (timeframe.isintraday or timeframe.isdaily or timeframe.isweekly)
+    if monthBreakPP or bar_index == 0
+        m_pLine  = line.new(bar_index, pivotM, bar_index, pivotM, xloc=xloc.bar_index, extend=extend.none, color=color.black, width=3, style=line.style_dotted)
+        m_r1Line = line.new(bar_index, res1M , bar_index, res1M , xloc=xloc.bar_index, extend=extend.none, color=color.red  , width=3, style=line.style_dotted)
+        m_s1Line = line.new(bar_index, sup1M , bar_index, sup1M , xloc=xloc.bar_index, extend=extend.none, color=color.green, width=3, style=line.style_dotted)
+
+        array.push(mpLines , m_pLine)
+        array.push(mr1Lines, m_r1Line)
+        array.push(ms1Lines, m_s1Line)
+
+        if array.size(mpLines) > 120
+            line.delete(array.shift(mpLines))
+        if array.size(mr1Lines) > 120
+            line.delete(array.shift(mr1Lines))
+        if array.size(ms1Lines) > 120
+            line.delete(array.shift(ms1Lines))
+    else
+        update_line_end(mpLines)
+        update_line_end(mr1Lines)
+        update_line_end(ms1Lines)
+//===============================================================
+// Moving Average Ribbon
+//===============================================================
+
+ma(source, length, MAtype) =>
+    switch MAtype
+        "SMA"        => ta.sma(source,  length)
+        "EMA"        => ta.ema(source,  length)
+        "SMMA (RMA)" => ta.rma(source,  length)
+        "WMA"        => ta.wma(source,  length)
+        "VWMA"       => ta.vwma(source, length)
+        => na
+
+show_ma1   = input(true,         "MA #1", inline = "MA #1", group = "Moving Average", display = display.data_window)
+ma1_type   = input.string("EMA", "",      inline = "MA #1", group = "Moving Average", active = show_ma1, options = ["SMA", "EMA", "SMMA (RMA)", "WMA", "VWMA"])
+ma1_source = input(close,        "",      inline = "MA #1", group = "Moving Average", active = show_ma1, display = display.data_window)
+ma1_length = input.int(9,       "",      inline = "MA #1", group = "Moving Average", active = show_ma1, minval  = 1)
+ma1_color  = input(color.blue,      "",      inline = "MA #1", group = "Moving Average", active = show_ma1, display = display.data_window)
+
+show_ma2   = input(true,         "MA #2", inline = "MA #2", group = "Moving Average", display = display.data_window)
+ma2_type   = input.string("EMA", "",      inline = "MA #2", group = "Moving Average", active = show_ma2, options = ["SMA", "EMA", "SMMA (RMA)", "WMA", "VWMA"])
+ma2_source = input(close,        "",      inline = "MA #2", group = "Moving Average", active = show_ma2, display = display.data_window)
+ma2_length = input.int(21,       "",      inline = "MA #2", group = "Moving Average", active = show_ma2, minval  = 1)
+ma2_color  = input(color.red,      "",      inline = "MA #2", group = "Moving Average", active = show_ma2, display = display.data_window)
+
+ma1 = show_ma1 ? ma(ma1_source, ma1_length, ma1_type) : na
+ma2 = show_ma2 ? ma(ma2_source, ma2_length, ma2_type) : na
+
+plot(ma1, "MA #1", ma1_color, display = show_ma1 ? display.all : display.none)
+plot(ma2, "MA #2", ma2_color, display = show_ma2 ? display.all : display.none)

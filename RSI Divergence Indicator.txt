@@ -8,6 +8,9 @@ rsiLength  = input.int(14, "RSI Length", minval = 2)
 oversold   = input.int(20, "Oversold", minval = 0, maxval = 30)
 overbought = input.int(80, "Overbought", minval = 70, maxval = 100)
 
+showBullishDivergence = input.bool(true, "Show Bullish Divergences")
+showBearishDivergence = input.bool(true, "Show Bearish Divergences")
+
 showAnchorMarker = input.bool(true, "Show Anchor Markers")
 showDivergenceMarker = input.bool(true, "Show Divergence Markers")
 bullDivLineColor = input.color(color.new(color.lime, 0), "Bullish Divergence Line Color")
@@ -80,7 +83,7 @@ var string lastDivTag     = "A"
 var int divCount          = 0
 
 //------------------------------------------------------------------------------
-// Bearish Divergence State (mirror)
+// Bearish Divergence State
 //------------------------------------------------------------------------------
 var bool armedForBear = false
 var bool trackingBear = false
@@ -116,9 +119,6 @@ if trackingBull and rsi >= overbought
     lastDivTag := "A"
     divCount := 0
 
-// Anchor from 3-candle RSI local low area:
-// - Center candle is RSI turning low candidate (offset 1).
-// - Anchor price is the lowest low among the 3 candles around that RSI point.
 if armedForBull and not na(rsi[2])
     bullRsiLocalLow3 = rsi[1] <= rsi[2] and rsi[1] < rsi
     bullRsiInZone = rsi[1] <= oversold
@@ -168,9 +168,6 @@ if trackingBear and rsi <= oversold
     bearLastDivTag := "A"
     bearDivCount := 0
 
-// Anchor from 3-candle RSI local high area:
-// - Center candle is RSI turning high candidate (offset 1).
-// - Anchor price is the highest high among the 3 candles around that RSI point.
 if armedForBear and not na(rsi[2])
     bearRsiLocalHigh3 = rsi[1] >= rsi[2] and rsi[1] > rsi
     bearRsiInZone = rsi[1] >= overbought
@@ -202,7 +199,7 @@ if armedForBear and not na(rsi[2])
 //------------------------------------------------------------------------------
 // Fractal-based bullish divergence logic
 //------------------------------------------------------------------------------
-if armedForBull and pivotLowConfirmed
+if showBullishDivergence and armedForBull and pivotLowConfirmed
     pivotBarIndex = bar_index - fractalLen
     pivotPriceLow = low[fractalLen]
     pivotRsiLow = rsi[fractalLen]
@@ -235,7 +232,7 @@ if armedForBull and pivotLowConfirmed
 //------------------------------------------------------------------------------
 // Fractal-based bearish divergence logic
 //------------------------------------------------------------------------------
-if armedForBear and pivotHighConfirmed
+if showBearishDivergence and armedForBear and pivotHighConfirmed
     bearPivotBarIndex = bar_index - fractalLen
     bearPivotPriceHigh = high[fractalLen]
     bearPivotRsiHigh = rsi[fractalLen]
@@ -266,7 +263,7 @@ if armedForBear and pivotHighConfirmed
             label.new(bearPivotBarIndex, bearPivotPriceHigh, bearCurrentTag, style = label.style_label_down, textcolor = color.white, color = color.new(color.red, 0), size = size.tiny)
 
 //------------------------------------------------------------------------------
-// Optional RSI threshold guides (hidden by default)
+// Optional RSI threshold guides
 //------------------------------------------------------------------------------
 plot(oversold, "Oversold (RSI)", color = color.new(color.green, 85), display = display.none)
 plot(overbought, "Overbought (RSI)", color = color.new(color.red, 85), display = display.none)
